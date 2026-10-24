@@ -69,14 +69,6 @@ Candidate controls and extensions include:
 
 **Kubernetes, vulnerability scanning, network policies and load balancing are planned extensions; they are not implemented features of the current repository.** The final defensive design will depend on the audit findings. Load balancing will be evaluated for traffic distribution and availability, rather than treated as a substitute for security controls.
 
-## Team and responsibilities
-
-| Team member | Primary responsibilities |
-| --- | --- |
-| Bartłomiej Gorski | Infrastructure, virtual machines, containerisation and Escape to Host scenario. |
-| Natalia Regulska | Data extraction and DNS exfiltration. |
-| Patryk Malinowski | Traffic analysis, network sniffing and ARP poisoning. |
-
 ## Planned schedule
 
 The dates below reproduce the team's PitStop proposal dated **23 October 2026**. They are planning milestones and may be revised; they should not be treated as independently verified course submission deadlines.
