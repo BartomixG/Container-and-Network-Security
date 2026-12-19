@@ -1,20 +1,19 @@
 # Container and Network Security
 
-A university cybersecurity project exploring how network and container misconfigurations can combine into a multi-stage attack, followed by defensive hardening and validation.
+A university cybersecurity project exploring how network and container misconfigurations can combine into a multi-stage attack, followed by defensive hardening and validation. I was responsible for setting up the virtual machines, preparing the Docker environment and testing **Escape to Host**.
 
 **Course:** Fundamentals of Cybersecurity (PCYB), Warsaw University of Technology  
-**Semester:** Winter 2026/2027 (26Z)  
-**Team:** Anonymous telekomunex  
-**Status:** Planning and lab preparation — implementation and experimental results will be added progressively.
+**Semester:** Winter 2026/2027 (26Z)
+**Status:** Finished — implementation and documentation will be added soon.
 
 ## Project objectives
 
 The project follows two stages:
 
-1. **Red Team:** build a deliberately vulnerable laboratory, reproduce the planned attack chain and collect evidence.
+1. **Red Team:** build a deliberately vulnerable environment, reproduce the planned attack chain and collect evidence.
 2. **Blue Team:** analyse the weaknesses, implement defensive controls and repeat relevant tests to evaluate their effectiveness.
 
-The goal is to connect practical infrastructure engineering with security analysis: understand the conditions that enable each step, document its impact and evaluate how defensive changes affect the outcome.
+The goal is to connect practical infrastructure engineering with security analysis,  understand the conditions that enable each step, document its impact and evaluate how defensive changes affect the outcome.
 
 > This repository describes an educational lab. Experiments are intended exclusively for isolated, authorised systems using synthetic data and test credentials. Vulnerable configurations are not suitable for production deployment.
 
@@ -27,8 +26,6 @@ The initial design consists of three machines connected within a controlled labo
 | 1 | Docker host / target | Run the container environment and database targeted by the experiment. |
 | 2 | Client | Connect to the target container through intentionally unencrypted Telnet. |
 | 3 | Attacker / analysis workstation | Perform controlled traffic interception, investigate container isolation weaknesses and receive test data through the DNS-based exfiltration scenario. |
-
-The exact operating systems, network addressing, container layout and database configuration will be documented as the implementation develops.
 
 Telnet is included deliberately to demonstrate the consequences of transmitting credentials without encryption. The container-escape scenario investigates excessive access to the Docker daemon through an exposed Docker socket.
 
@@ -61,13 +58,10 @@ The defensive stage will begin with an analysis of the weaknesses demonstrated d
 Candidate controls and extensions include:
 
 - replacing unencrypted administrative access with SSH;
-- removing unnecessary Docker socket access and reducing container privileges;
-- vulnerability scanning and review of configuration weaknesses;
+- limiting Docker socket access and reducing container privileges;
 - deploying the environment in Kubernetes and defining network policies;
-- evaluating load balancing as part of the deployment design;
+- deploymney secret management system as part of the deployment design;
 - collecting evidence and repeating the relevant experiments after hardening.
-
-**Kubernetes, vulnerability scanning, network policies and load balancing are planned extensions; they are not implemented features of the current repository.** The final defensive design will depend on the audit findings. Load balancing will be evaluated for traffic distribution and availability, rather than treated as a substitute for security controls.
 
 ## Planned schedule
 
