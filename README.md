@@ -1,106 +1,71 @@
-# Container and Network Security
+# Container and Network Security – Offensive Phase
 
-A university cybersecurity project exploring how network and container misconfigurations can combine into a multi-stage attack, followed by defensive hardening and validation.
+## Infrastructure
 
-**Course:** Fundamentals of Cybersecurity (PCYB), Warsaw University of Technology  
-**Semester:** Winter 2026/2027 (26Z)  
-**Team:** Anonymous telekomunex  
-**Status:** Planning and lab preparation — implementation and experimental results will be added progressively.
+For our **Fundamentals of Cybersecurity** project at Warsaw University of Technology, we used a modified version of our [online fishing store](https://github.com/BartomixG/Online-Fishing-Store-and-Reservation-System). I was responsible for the virtual machines, the Docker setup and the **Escape to Host** test.
 
-## Project objectives
+I set up three Debian 13 virtual machines in VirtualBox. **Docker_host** ran the store, **Dev** represented a developer's workstation and **Anonymous** was the attacker's machine. We connected them to a host-only network to simulate a company's internal network. We used test accounts and synthetic data.
 
-The project follows two stages:
+<details>
+<summary>VirtualBox network diagram</summary>
 
-1. **Red Team:** build a deliberately vulnerable laboratory, reproduce the planned attack chain and collect evidence.
-2. **Blue Team:** analyse the weaknesses, implement defensive controls and repeat relevant tests to evaluate their effectiveness.
+<p align="center">
+  <img src="img/host-only-network.png" width="600" alt="Docker host, Dev and Anonymous connected to the same VirtualBox host-only network">
+</p>
 
-The goal is to connect practical infrastructure engineering with security analysis: understand the conditions that enable each step, document its impact and evaluate how defensive changes affect the outcome.
+The machines used the host-only network for the experiment and a separate NAT adapter for Internet access.
 
-> This repository describes an educational lab. Experiments are intended exclusively for isolated, authorised systems using synthetic data and test credentials. Vulnerable configurations are not suitable for production deployment.
+</details>
 
-## Planned laboratory
+### The four services in `compose.yaml`
 
-The initial design consists of three machines connected within a controlled laboratory network.
+I used Docker Compose to run each of the store's three layers in a separate container. We then added a fourth service, `vector`, to collect logs from Nginx.
 
-| Machine | Role | Planned responsibilities |
+![The web container forwards requests to Spring Boot, which connects to MySQL. Vector collects the Nginx logs.](img/container-topology.png)
+
+| Service | Role in the application | Configuration in `compose.yaml` |
 | --- | --- | --- |
-| 1 | Docker host / target | Run the container environment and database targeted by the experiment. |
-| 2 | Client | Connect to the target container through intentionally unencrypted Telnet. |
-| 3 | Attacker / analysis workstation | Perform controlled traffic interception, investigate container isolation weaknesses and receive test data through the DNS-based exfiltration scenario. |
+| `mysql` | MySQL 8.4 stored products, orders and reservations. | The backend used port `3306`. We also published the database on host port `3307`. |
+| `backend` | Spring Boot handled the business logic and provided the REST API. | It waited for MySQL to pass its health check. We kept port `8080` internal to the Docker network. |
+| `web` | Nginx served the React frontend and forwarded API requests to the backend. | The store was available on port `80`. Nginx had read-only access to the uploaded files. |
+| `vector` | Vector collected logs only from `web`. | We gave the container direct access to the Docker socket. The same container also ran a Telnet server for the experiment. |
 
-The exact operating systems, network addressing, container layout and database configuration will be documented as the implementation develops.
+[How the ports, volumes and permissions worked in Compose](docs/compose.md)
 
-Telnet is included deliberately to demonstrate the consequences of transmitting credentials without encryption. The container-escape scenario investigates excessive access to the Docker daemon through an exposed Docker socket.
+## Escape to Host
 
-## Red Team: planned attack chain
+When I first heard the term [Escape to Host (T1611)](https://attack.mitre.org/techniques/T1611/), I expected to end up in a shell running directly on the host. In our experiment, we still had a shell inside a container.
 
-The scenario links four techniques described in the project proposal:
+So what exactly did we escape from? A container normally has its own view of the file system. An escape occurs when an attacker gets past that isolation and gains access to resources on the host that should be out of reach.
 
-| Step | Technique | MITRE ATT&CK | Purpose in the lab |
-| --- | --- | --- | --- |
-| 1 | ARP cache poisoning | [T1557.002](https://attack.mitre.org/techniques/T1557/002/) | Redirect client–target traffic through the attacker machine. |
-| 2 | Network sniffing | [T1040](https://attack.mitre.org/techniques/T1040/) | Inspect unencrypted Telnet traffic and demonstrate exposure of test credentials. |
-| 3 | Escape to Host | [T1611](https://attack.mitre.org/techniques/T1611/) | Investigate how Docker socket access can extend control beyond the original container. |
-| 4 | Exfiltration over an unencrypted non-C2 protocol | [T1048.003](https://attack.mitre.org/techniques/T1048/003/) | Demonstrate extraction of synthetic database records through DNS queries. |
+### Why was this possible?
 
-These steps form the proposed scenario, not a claim that exploitation has already succeeded. Each experiment will document its prerequisites, observations and limitations.
+The [Docker daemon](https://docs.docker.com/engine/security/#docker-daemon-attack-surface) manages containers on the host. Vector needed to communicate with it to read the Nginx logs. We provided that connection by sharing the host's Docker socket, `/var/run/docker.sock`, with the `vector` container.
 
-### DNS exfiltration comparison
+In `vector.yaml`, we told Vector to collect logs only from `sklep_web`. **This setting controlled which logs Vector read. It didn't restrict access to the Docker API.**
 
-The project will compare two variants:
+The `dev` account inside the container could use the same socket. It was a non-root account (UID `1000`), but the daemon ran as `root` on the host. The daemon used its own privileges to carry out the requests it accepted.
 
-- **Low throughput:** less frequent queries, potentially with variable intervals.
-- **High throughput:** more frequent queries to transfer the test data faster.
+## What happened during the test?
 
-The proposal includes splitting data into fragments and using Base32 encoding for transport in DNS labels. The experiments will examine the trade-off between transfer speed and observable network activity. Claims about detectability will be based on collected evidence.
+The attacker used [Bettercap](https://github.com/bettercap/bettercap), an open-source tool, for ARP poisoning and network sniffing. Since Telnet sent the login details in plain text, the attacker could read the credentials for the `dev` account.
 
-## Blue Team: planned defensive work
+We logged in as `dev`. Notice the Alpine Linux welcome message below. All three virtual machines ran Debian, but our session was inside the Alpine-based `vector` container.
 
-The defensive stage will begin with an analysis of the weaknesses demonstrated during the Red Team experiments, followed by a security audit, selection of controls, implementation and documentation.
+![The dev account logged in to the Alpine Linux environment inside the Vector container.](img/vector-session.png)
 
-Candidate controls and extensions include:
+The daemon accepted a request from `dev` to create another container with access to the host's file system. A directory called `/root` can exist in a container as well. How could we tell whose files we were looking at?
 
-- replacing unencrypted administrative access with SSH;
-- removing unnecessary Docker socket access and reducing container privileges;
-- vulnerability scanning and review of configuration weaknesses;
-- deploying the environment in Kubernetes and defining network policies;
-- evaluating load balancing as part of the deployment design;
-- collecting evidence and repeating the relevant experiments after hardening.
+![The directory listing shows the host root directory, the administrator's files and the Docker host user's home directory.](img/host-directories.png)
 
-**Kubernetes, vulnerability scanning, network policies and load balancing are planned extensions; they are not implemented features of the current repository.** The final defensive design will depend on the audit findings. Load balancing will be evaluated for traffic distribution and availability, rather than treated as a substitute for security controls.
+In the last line, we recognised the `pcyb` directory we had created in the home folder of the `docker_host` user. We could also list the contents of the host's `/root` directory and read the store's `compose.yaml`. The file contained the MySQL passwords in plain text. We had access to all of this without logging in to an account on the host.
 
-## Planned schedule
+## What did we need to fix?
 
-The dates below reproduce the team's PitStop proposal dated **23 October 2026**. They are planning milestones and may be revised; they should not be treated as independently verified course submission deadlines.
+What surprised me most was that we found the database credentials through a service that had no reason to communicate with MySQL. We didn't need to exploit a bug in Docker or Vector. We had given the logging container permission to do far more than read logs.
 
-| Period | Planned milestone |
-| --- | --- |
-| 20–31 October 2026 | Prepare machines, containers and detailed attack scenarios. |
-| 1–8 November 2026 | Conduct Red Team experiments and collect evidence. |
-| 9–17 November 2026 | Analyse findings and prepare the offensive-stage report. |
-| 17–29 November 2026 | Analyse vulnerabilities and prepare a security audit. |
-| 30 November–13 December 2026 | Evaluate defensive approaches. |
-| 14–23 December 2026 | Implement and document selected defensive measures. |
+Our first goal for the defensive phase was to restrict access to `docker.sock`. **Vector still had to receive Nginx logs, and the same request to create a container had to fail.** We also needed to replace Telnet and remove the database passwords from `compose.yaml`.
 
-## Progress and expected deliverables
+For the next part of the project, I plan to use **HashiCorp Vault** to manage database credentials. I also want to migrate the store to **Kubernetes** and learn how to control traffic with NetworkPolicy, manage API permissions with RBAC and keep logs after a Pod is gone.
 
-- [x] Define the initial scenario and allocate team responsibilities.
-- [ ] Prepare and document the isolated laboratory.
-- [ ] Implement and validate the Red Team scenarios.
-- [ ] Compare the two DNS exfiltration variants.
-- [ ] Collect sanitised packet captures, logs and experimental findings.
-- [ ] Complete the security audit and select defensive controls.
-- [ ] Implement hardening and repeat relevant tests.
-- [ ] Publish a comparison of the vulnerable and hardened environments.
-
-Future commits will add infrastructure configuration, setup instructions, experimental evidence and reports. This initial README documents the intended scope; the repository does not yet provide a runnable lab or validated results.
-
-## References
-
-The project scope is based on the team's **PCYB PitStop proposal**, dated 23 October 2026.
-
-- [MITRE ATT&CK — Network Sniffing](https://attack.mitre.org/techniques/T1040/)
-- [MITRE ATT&CK — ARP Cache Poisoning](https://attack.mitre.org/techniques/T1557/002/)
-- [MITRE ATT&CK — Escape to Host](https://attack.mitre.org/techniques/T1611/)
-- [MITRE ATT&CK — Exfiltration Over Unencrypted Non-C2 Protocol](https://attack.mitre.org/techniques/T1048/003/)
-- [Akamai — What is DNS Data Exfiltration?](https://www.akamai.com/glossary/what-is-dns-data-exfiltration)
+[What we tested in the course and what I plan to build next](docs/defense.md)
